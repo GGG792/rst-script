@@ -4,6 +4,8 @@
     纯原生 GUI，不依赖任何外部库，无加载延迟。
 ]]
 
+print("[ServerDetector] 脚本开始执行")
+
 local Players         = game:GetService("Players")
 local HttpService     = game:GetService("HttpService")
 local TeleportService = game:GetService("TeleportService")
@@ -82,19 +84,44 @@ local report = table.concat({
 }, "\n")
 
 -- ===================== GUI =====================
-local hui = (function()
-    local ok, g = pcall(function()
-        return (typeof(gethui) == "function") and gethui() or nil
-    end)
-    if ok and g then return g end
+-- 父容器多重回退：gethui -> CoreGui -> PlayerGui
+local function resolveParent()
+    local attempts = {
+        function()
+            if typeof(gethui) == "function" then
+                local g = gethui()
+                if g then return g end
+            end
+        end,
+        function()
+            local c = game:GetService("CoreGui")
+            -- 尝试保护，避免被反作弊清掉
+            if typeof(syn) == "table" and typeof(syn.protect_gui) == "function" then
+                pcall(syn.protect_gui, c)
+            end
+            return c
+        end,
+        function()
+            return game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+        end,
+    }
+    for _, fn in ipairs(attempts) do
+        local ok, g = pcall(fn)
+        if ok and g then return g end
+    end
     return game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
-end)()
+end
+
+local hui = resolveParent()
+print("[ServerDetector] GUI 父容器:", tostring(hui))
 
 local screen = Instance.new("ScreenGui")
-screen.Name = "ServerDetectorGUI"
+screen.Name = "ServerDetectorGUI_" .. tostring(math.random(1000, 9999))
 screen.ResetOnSpawn = false
 screen.IgnoreGuiInset = true
+screen.DisplayOrder = 2147483647
 screen.Parent = hui
+print("[ServerDetector] ScreenGui 已创建, parent =", tostring(screen.Parent))
 
 local main = Instance.new("Frame", screen)
 main.Size = UDim2.new(0, 500, 0, 580)
@@ -206,11 +233,11 @@ layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
     scroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 12)
 end)
 
--- 底部按钮
-local function makeButton(text, y, color, onClick)
+-- 底部按钮：x 为横向比例，y 为距底部的负偏移
+local function makeButton(text, x, y, color, onClick)
     local b = Instance.new("TextButton", main)
     b.Size = UDim2.new(0.46, 0, 0, 40)
-    b.Position = UDim2.new(0.02, 0, 1, y)
+    b.Position = UDim2.new(x, 0, 1, y)
     b.BackgroundColor3 = color
     b.Text = text; b.TextColor3 = Color3.fromRGB(255, 255, 255)
     b.TextSize = 15; b.Font = Enum.Font.GothamBold
@@ -224,18 +251,20 @@ local function makeButton(text, y, color, onClick)
     return b
 end
 
-makeButton("复制绑定代码", -104, Color3.fromRGB(40, 130, 220), function()
+makeButton("复制绑定代码", 0.02, -104, Color3.fromRGB(40, 130, 220), function()
     if typeof(setclipboard) == "function" then pcall(setclipboard, binding) end
 end)
-makeButton("复制全部报告", -104, Color3.fromRGB(90, 90, 110), function()
+makeButton("复制全部报告", 0.52, -104, Color3.fromRGB(90, 90, 110), function()
     if typeof(setclipboard) == "function" then pcall(setclipboard, report) end
 end)
-makeButton("关闭 GUI", -56, Color3.fromRGB(200, 70, 70), function()
+makeButton("关闭 GUI", 0.02, -56, Color3.fromRGB(200, 70, 70), function()
     screen:Destroy()
 end)
-makeButton("刷新", -56, Color3.fromRGB(70, 150, 90), function()
+makeButton("刷新", 0.52, -56, Color3.fromRGB(70, 150, 90), function()
     screen:Destroy()
     loadstring(game:HttpGet("https://raw.githubusercontent.com/GGG792/rst-script/main/server_detector_gui.lua"))()
 end)
+
+print("[ServerDetector] GUI 构建完成，4 个按钮已就位")
 
 return { info = info, binding = binding, report = report, gui = screen }
